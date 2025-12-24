@@ -194,14 +194,17 @@ fun TasksScreen(
                 ) {
                     items(tasks) { task ->
                         com.mgalihpp.kelasku.ui.components.TaskCard(
-                            modifier = Modifier
-                                .clickable { onNavigateToEditTask(task.id) },
-                            task = task,
-                            courseName = uiState.courses.find { it.id == task.courseId }?.name,
+                            modifier = Modifier.clickable { onNavigateToEditTask(task.task.id) },
+                            task = task.task,
+                            subTasks = task.subTasks,
+                            courseName = uiState.courses.find { it.id == task.task.courseId }?.name,
                             isOverdue = selectedFilter == TaskFilter.OVERDUE || 
-                                       (task.deadline < System.currentTimeMillis() && !task.isCompleted),
+                                       (task.task.deadline < System.currentTimeMillis() && !task.task.isCompleted),
                             onToggleComplete = { 
-                                viewModel.toggleTaskCompletion(task.id, !task.isCompleted) 
+                                viewModel.toggleTaskCompletion(task.task.id, !task.task.isCompleted) 
+                            },
+                            onToggleSubTask = { subTask, isCompleted ->
+                                viewModel.toggleSubTaskCompletion(subTask.id, isCompleted)
                             }
                         )
                     }

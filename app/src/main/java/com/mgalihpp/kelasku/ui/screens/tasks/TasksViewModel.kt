@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mgalihpp.kelasku.data.model.Course
 import com.mgalihpp.kelasku.data.model.Task
+import com.mgalihpp.kelasku.data.model.TaskWithSubTasks
+import com.mgalihpp.kelasku.data.model.SubTask
 import com.mgalihpp.kelasku.data.repository.AuthRepository
 import com.mgalihpp.kelasku.data.repository.CourseRepository
 import com.mgalihpp.kelasku.data.repository.TaskRepository
@@ -13,10 +15,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class TasksUiState(
-    val allTasks: List<Task> = emptyList(),
-    val pendingTasks: List<Task> = emptyList(),
-    val completedTasks: List<Task> = emptyList(),
-    val overdueTasks: List<Task> = emptyList(),
+    val allTasks: List<TaskWithSubTasks> = emptyList(),
+    val pendingTasks: List<TaskWithSubTasks> = emptyList(),
+    val completedTasks: List<TaskWithSubTasks> = emptyList(),
+    val overdueTasks: List<TaskWithSubTasks> = emptyList(),
     val courses: List<Course> = emptyList(),
     val isLoading: Boolean = true
 )
@@ -40,27 +42,22 @@ class TasksViewModel @Inject constructor(
 
     private fun loadData() {
         viewModelScope.launch {
-            taskRepository.getTasksByUser(userId).collect { tasks ->
-                _uiState.update { 
-                    it.copy(allTasks = tasks, isLoading = false) 
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            taskRepository.getPendingTasks(userId).collect { tasks ->
+            taskRepository.getTasksWithSubTasks(userId).collect { allTasks ->
                 val now = System.currentTimeMillis()
-                val pending = tasks.filter { it.deadline >= now }
-                val overdue = tasks.filter { it.deadline < now }
+                
+                val pending = allTasks.filter { !it.task.isCompleted && it.task.deadline >= now }
+                val overdue = allTasks.filter { !it.task.isCompleted && it.task.deadline < now }
+                val completed = allTasks.filter { it.task.isCompleted }
+                
                 _uiState.update { 
-                    it.copy(pendingTasks = pending, overdueTasks = overdue) 
+                    it.copy(
+                        allTasks = allTasks,
+                        pendingTasks = pending,
+                        overdueTasks = overdue,
+                        completedTasks = completed,
+                        isLoading = false
+                    ) 
                 }
-            }
-        }
-
-        viewModelScope.launch {
-            taskRepository.getCompletedTasks(userId).collect { tasks ->
-                _uiState.update { it.copy(completedTasks = tasks) }
             }
         }
 
@@ -74,6 +71,12 @@ class TasksViewModel @Inject constructor(
     fun toggleTaskCompletion(taskId: String, isCompleted: Boolean) {
         viewModelScope.launch {
             taskRepository.toggleTaskCompletion(taskId, isCompleted)
+        }
+    }
+    
+    fun toggleSubTaskCompletion(subTaskId: String, isCompleted: Boolean) {
+        viewModelScope.launch {
+            taskRepository.toggleSubTaskCompletion(subTaskId, isCompleted)
         }
     }
 

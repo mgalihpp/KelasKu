@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mgalihpp.kelasku.data.model.Priority
 import com.mgalihpp.kelasku.data.model.Task
+import com.mgalihpp.kelasku.data.model.SubTask
 import com.mgalihpp.kelasku.ui.theme.PriorityHigh
 import com.mgalihpp.kelasku.ui.theme.PriorityLow
 import com.mgalihpp.kelasku.ui.theme.PriorityMedium
@@ -31,13 +33,16 @@ import com.mgalihpp.kelasku.ui.theme.PriorityUrgent
 import java.text.SimpleDateFormat
 import java.util.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskCard(
     modifier: Modifier = Modifier,
     task: Task,
+    subTasks: List<SubTask> = emptyList(),
     courseName: String?,
     isOverdue: Boolean,
-    onToggleComplete: () -> Unit
+    onToggleComplete: () -> Unit,
+    onToggleSubTask: (SubTask, Boolean) -> Unit = { _, _ -> }
 ) {
     val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm", Locale("id", "ID")) }
     val priorityColor = when (task.priority) {
@@ -219,6 +224,47 @@ fun TaskCard(
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                // Subtasks
+                if (subTasks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    subTasks.forEach { subTask ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable { onToggleSubTask(subTask, !subTask.isCompleted) }
+                        ) {
+                            CompositionLocalProvider(LocalMinimumInteractiveComponentEnforcement provides false) {
+                                Checkbox(
+                                    checked = subTask.isCompleted,
+                                    onCheckedChange = { onToggleSubTask(subTask, it) },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = MaterialTheme.colorScheme.primary,
+                                        uncheckedColor = MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = subTask.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (subTask.isCompleted) 
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) 
+                                else 
+                                    MaterialTheme.colorScheme.onSurface,
+                                textDecoration = if (subTask.isCompleted) 
+                                    androidx.compose.ui.text.style.TextDecoration.LineThrough 
+                                else null
+                            )
+                        }
+                    }
                 }
             }
         }

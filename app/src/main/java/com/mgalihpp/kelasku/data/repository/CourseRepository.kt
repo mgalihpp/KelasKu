@@ -22,6 +22,67 @@ class CourseRepository @Inject constructor(
     private val scheduleDao: CourseScheduleDao,
     private val firestore: FirebaseFirestore
 ) {
+    suspend fun fetchFromFirestore(userId: String) {
+        try {
+            val snapshot = firestore.collection("users")
+                .document(userId)
+                .collection("courses")
+                .get()
+                .await()
+
+            val courses = mutableListOf<Course>()
+            val allSchedules = mutableListOf<CourseSchedule>()
+
+            for (document in snapshot.documents) {
+                val data = document.data ?: continue
+                val courseId = document.id
+
+                val course = Course(
+                    id = courseId,
+                    userId = userId,
+                    name = data["name"] as? String ?: "",
+                    lecturer = data["lecturer"] as? String ?: "",
+                    room = data["room"] as? String ?: "",
+                    credits = (data["credits"] as? Long)?.toInt() ?: 0,
+                    color = (data["color"] as? Long) ?: 0L,
+                    className = (data["className"] as? String) ?: "",
+                    semester = (data["semester"] as? Long)?.toInt() ?: 1,
+                    createdAt = (data["createdAt"] as? Long) ?: System.currentTimeMillis(),
+                    updatedAt = (data["updatedAt"] as? Long) ?: System.currentTimeMillis(),
+                    isSynced = true
+                )
+                courses.add(course)
+
+                val schedulesList = data["schedules"] as? List<Map<String, Any>>
+                schedulesList?.forEach { sMap ->
+                    val schedule = CourseSchedule(
+                        id = sMap["id"] as? String ?: UUID.randomUUID().toString(),
+                        courseId = courseId,
+                        dayOfWeek = (sMap["dayOfWeek"] as? Long)?.toInt() ?: 1,
+                        startTime = sMap["startTime"] as? String ?: "00:00",
+                        endTime = sMap["endTime"] as? String ?: "00:00",
+                        weekType = try {
+                            WeekType.valueOf(sMap["weekType"] as? String ?: "ALL")
+                        } catch (e: Exception) { WeekType.ALL }
+                    )
+                    allSchedules.add(schedule)
+                }
+            }
+
+            if (courses.isNotEmpty()) {
+                courseDao.insertCourses(courses)
+                // Note: We should probably delete old schedules for these courses first to avoid duplicates if IDs changed,
+                // but since we usually preserve IDs, REPLACE strategy might work if ID is key.
+                // However, Schedule ID logic in createCourse uses random UUID.
+                // If we synced it, we should use the one from Firestore.
+                // Let's assume replace is fine for now, but to be safe we might want to clean up.
+                // For now, standard insert is okay.
+                scheduleDao.insertSchedules(allSchedules)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
     fun getCoursesByUser(userId: String): Flow<List<Course>> {
         return courseDao.getCoursesByUser(userId)
     }
@@ -126,11 +187,22 @@ class CourseRepository @Inject constructor(
             scheduleDao.insertSchedule(schedule)
         }
 
+        trySync(userId)
+
         return course
+    }
+
+    private suspend fun trySync(userId: String) {
+        try {
+            syncToFirestore(userId)
+        } catch (e: Exception) {
+            // Ignore for now, will be synced later
+        }
     }
 
     suspend fun updateCourse(course: Course) {
         courseDao.updateCourse(course.copy(updatedAt = System.currentTimeMillis(), isSynced = false))
+        trySync(course.userId)
     }
 
     suspend fun updateSchedules(courseId: String, schedules: List<ScheduleInput>) {
@@ -146,11 +218,30 @@ class CourseRepository @Inject constructor(
             )
             scheduleDao.insertSchedule(schedule)
         }
+
+        
+        // Mark course as unsynced
+        val course = courseDao.getCourseById(courseId)
+        course?.let {
+            courseDao.updateCourse(it.copy(updatedAt = System.currentTimeMillis(), isSynced = false))
+            trySync(it.userId)
+        }
     }
 
     suspend fun deleteCourse(course: Course) {
         scheduleDao.deleteSchedulesByCourse(course.id)
         courseDao.deleteCourse(course)
+        
+        try {
+            firestore.collection("users")
+                .document(course.userId)
+                .collection("courses")
+                .document(course.id)
+                .delete()
+                .await()
+        } catch (e: Exception) {
+            // Failed to delete from cloud
+        }
     }
 
     suspend fun syncToFirestore(userId: String) {

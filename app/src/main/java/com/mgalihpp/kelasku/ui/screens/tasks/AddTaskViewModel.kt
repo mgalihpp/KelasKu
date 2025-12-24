@@ -8,6 +8,7 @@ import com.mgalihpp.kelasku.data.repository.AuthRepository
 import com.mgalihpp.kelasku.data.repository.CourseRepository
 import com.mgalihpp.kelasku.data.repository.PreferencesRepository
 import com.mgalihpp.kelasku.data.repository.TaskRepository
+import com.mgalihpp.kelasku.service.TaskScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -41,7 +42,8 @@ class AddTaskViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val taskRepository: TaskRepository,
     private val courseRepository: CourseRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val taskScheduler: TaskScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddTaskUiState())
@@ -69,6 +71,7 @@ class AddTaskViewModel @Inject constructor(
         viewModelScope.launch {
             val task = taskRepository.getTaskById(taskId)
             task?.let { t ->
+                val subTasks = taskRepository.getSubTasks(taskId).map { it.title }
                 _uiState.update {
                     it.copy(
                         title = t.title,
@@ -76,6 +79,7 @@ class AddTaskViewModel @Inject constructor(
                         courseId = t.courseId,
                         deadline = t.deadline,
                         priority = t.priority,
+                        subTasks = subTasks,
                         isEdit = true,
                         taskId = taskId
                     )
@@ -134,21 +138,27 @@ class AddTaskViewModel @Inject constructor(
             if (state.isEdit && state.taskId != null) {
                 // Update existing task
                 val existingTask = taskRepository.getTaskById(state.taskId)
-                existingTask?.let {
-                    taskRepository.updateTask(
-                        it.copy(
-                            title = state.title,
-                            description = state.description,
-                            courseId = state.courseId,
-                            deadline = state.deadline,
-                            priority = state.priority
-                        )
+                existingTask?.let { task ->
+                    val updatedTask = task.copy(
+                        title = state.title,
+                        description = state.description,
+                        courseId = state.courseId,
+                        deadline = state.deadline,
+                        priority = state.priority
                     )
-                    // TODO: Update sub-tasks
+                    
+                    taskRepository.updateTask(updatedTask)
+
+                    // Update schedule
+                    taskScheduler.cancel(task) // Cancel old
+                    taskScheduler.schedule(updatedTask) // Schedule new
+                    
+                    // Update sub-tasks
+                    taskRepository.replaceSubTasks(task.id, subTaskTitles)
                 }
             } else {
                 // Create new task
-                taskRepository.createTask(
+                val newTask = taskRepository.createTask(
                     title = state.title,
                     description = state.description,
                     deadline = state.deadline,
@@ -157,6 +167,9 @@ class AddTaskViewModel @Inject constructor(
                     userId = userId,
                     subTaskTitles = subTaskTitles
                 )
+                
+                // Schedule notification
+                taskScheduler.schedule(newTask)
             }
 
             _uiState.update { it.copy(isLoading = false, isSaved = true) }
@@ -168,6 +181,7 @@ class AddTaskViewModel @Inject constructor(
             _uiState.value.taskId?.let { id ->
                 val task = taskRepository.getTaskById(id)
                 task?.let {
+                    taskScheduler.cancel(it)
                     taskRepository.deleteTask(it)
                     _uiState.update { it.copy(isSaved = true) }
                 }

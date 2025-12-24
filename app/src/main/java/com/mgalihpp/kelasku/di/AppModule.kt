@@ -12,6 +12,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import com.mgalihpp.kelasku.service.TaskScheduler
+import com.mgalihpp.kelasku.service.AndroidTaskScheduler
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kelasku_preferences")
 
@@ -31,5 +33,11 @@ object AppModule {
     @Singleton
     fun provideDataStore(@ApplicationContext context: Context): DataStore<Preferences> {
         return context.dataStore
+    }
+
+    @Provides
+    @Singleton
+    fun provideTaskScheduler(@ApplicationContext context: Context): TaskScheduler {
+        return AndroidTaskScheduler(context)
     }
 }

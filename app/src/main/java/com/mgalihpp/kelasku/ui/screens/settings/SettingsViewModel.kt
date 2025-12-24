@@ -129,4 +129,11 @@ class SettingsViewModel @Inject constructor(
     fun signOut() {
         authRepository.signOut()
     }
+
+    fun updateDisplayName(newName: String) {
+        viewModelScope.launch {
+            authRepository.updateProfile(newName)
+            loadUserInfo() // Refresh UI
+        }
+    }
 }

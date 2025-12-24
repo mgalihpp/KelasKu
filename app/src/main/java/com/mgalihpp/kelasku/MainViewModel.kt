@@ -4,8 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mgalihpp.kelasku.data.repository.AuthRepository
 import com.mgalihpp.kelasku.data.repository.AuthState
+import com.mgalihpp.kelasku.data.repository.CourseRepository
 import com.mgalihpp.kelasku.data.repository.PreferencesRepository
+import com.mgalihpp.kelasku.data.repository.TaskRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -22,7 +26,9 @@ data class MainUiState(
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val courseRepository: CourseRepository,
+    private val taskRepository: TaskRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -57,6 +63,22 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.authState.collect { state ->
                 _uiState.update { it.copy(authState = state) }
+                
+                if (state is AuthState.Authenticated) {
+                    launch(Dispatchers.IO) {
+                        try {
+                            // First, push any local changes that happened while offline
+                            courseRepository.syncToFirestore(state.user.id)
+                            taskRepository.syncToFirestore(state.user.id)
+                            
+                            // Then fetch latest data from cloud
+                            courseRepository.fetchFromFirestore(state.user.id)
+                            taskRepository.fetchFromFirestore(state.user.id)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
             }
         }
     }

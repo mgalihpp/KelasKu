@@ -13,6 +13,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.mgalihpp.kelasku.data.model.User
+import com.google.firebase.auth.UserProfileChangeRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -167,6 +168,26 @@ class AuthRepository @Inject constructor(
 
     fun signOut() {
         auth.signOut()
+    }
+
+    suspend fun updateProfile(displayName: String): Result<Unit> {
+        return try {
+            val user = auth.currentUser ?: return Result.failure(Exception("Tidak ada user login"))
+            
+            val profileUpdates = UserProfileChangeRequest.Builder()
+                .setDisplayName(displayName)
+                .build()
+                
+            user.updateProfile(profileUpdates).await()
+            
+            // Also update firestore
+            val updatedUser = user.toUser().copy(displayName = displayName)
+            saveUserToFirestore(updatedUser)
+            
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     private fun FirebaseUser.toUser(): User {
